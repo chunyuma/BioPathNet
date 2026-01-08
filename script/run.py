@@ -79,6 +79,11 @@ def test(cfg, solver):
 if __name__ == "__main__":
     args, vars = util.parse_args()
     cfg = util.load_config(args.config, context=vars)
+    
+    # Convert relative dataset path to absolute before working directory changes
+    if "path" in cfg.dataset and not os.path.isabs(cfg.dataset.path):
+        cfg.dataset.path = os.path.abspath(cfg.dataset.path)
+    
     working_dir = util.create_working_directory(cfg)
     args.seed = int(args.seed)
     seed_rank = args.seed + int(comm.get_rank())

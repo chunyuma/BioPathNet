@@ -262,6 +262,11 @@ def load_vocab(dataset):
 if __name__ == "__main__":
     args, vars = util.parse_args()
     cfg = util.load_config(args.config, context=vars)
+    
+    # Convert relative dataset path to absolute before working directory changes
+    if "path" in cfg.dataset and not os.path.isabs(cfg.dataset.path):
+        cfg.dataset.path = os.path.abspath(cfg.dataset.path)
+    
     working_dir = util.create_working_directory(cfg)
     print(working_dir)
     vocab_file = os.path.join(os.path.dirname(__file__), cfg.dataset.path, "entity_names.txt")

@@ -1,8 +1,14 @@
 import sys
 import os
+
+# Add paths for imports
+_script_dir = os.path.dirname(os.path.abspath(__file__))
+_project_root = os.path.dirname(os.path.dirname(_script_dir))
 sys.path.append(os.path.dirname(os.path.dirname(__file__)))
+# Add TxGNN path so we can import txgnn module
+sys.path.append(os.path.join(_project_root, "data", "TxGNN"))
+
 import argparse
-import os
 import pandas as pd
 import torch
 import numpy as np
@@ -15,7 +21,6 @@ def parse_args():
     parser.add_argument("--seed", help="seed for random split")
     parser.add_argument("--split", help="which data split desired; possible are ['random', 'complex_disease', 'disease_eval', 'cell_proliferation', 'mental_health', 'cardiovascular', 'anemia', 'adrenal_gland', 'full_graph', 'downstream_pred']")
     parser.add_argument("--source", help="Source location")
-    parser.add_argument("--dest", help="Destination location")
     return parser.parse_args()
 
 
@@ -69,11 +74,11 @@ def remove_rev_relations(df_train, df_valid):
 
 def get_unique_nodes(df):
     dt = pd.concat([
-        df[['x_index', 'x_type']].rename(columns={"x_index": "idx", "x_type": "type"}),
-        df[['y_index', 'y_type']].rename(columns={"y_index": "idx", "y_type": "type"})]).drop_duplicates()
+        df[['x_idx', 'x_type']].rename(columns={"x_idx": "idx", "x_type": "type"}),
+        df[['y_idx', 'y_type']].rename(columns={"y_idx": "idx", "y_type": "type"})]).drop_duplicates()
     return dt
 
-def get_statistics(train1, train2, valid, test_indication, test_contra, test_off, entities, split):
+def get_statistics(train1, train2, valid, test_indication, test_contra, test_off, entities, split, source):
     print("##################\nRelations...\n")
     print("\ttrain1")
     print(train1['relation'].value_counts())
@@ -115,21 +120,21 @@ def get_statistics(train1, train2, valid, test_indication, test_contra, test_off
     print(f"\tShape of all", dt_all.shape)
     print("\n##################\nNodes not connected in the graph:")
     test = pd.concat([test_indication, test_contra, test_off])
-    train_x = pd.concat([train1, train2])['x_index'].unique()
-    train_y = pd.concat([train1, train2])['y_index'].unique()
-    print(f"\tvalid: num of x (drugs) not in fact_graph", sum(~valid['x_index'].drop_duplicates().isin(train_x)))
-    print(f"\tvalid: num of y (diseases) not in fact_graph", sum(~valid['y_index'].drop_duplicates().isin(train_y)))
-    print("Number of edges affected of valid - drug: \n", valid[['x_type','x_index', 'y_type', 'y_index']][~valid['x_index'].isin(train_x)])
-    print("Number of edges affected of valid - disease: \n", valid[['x_type','x_index', 'y_type', 'y_index']][~valid['y_index'].isin(train_y)])
-    print(f"\ttest: num of x (drugs) not in fact_graph", sum(~test['x_index'].drop_duplicates().isin(train_x)))
-    print(f"\ttest: num of y (diseases) not in fact_graph", sum(~test['y_index'].drop_duplicates().isin(train_y)))
+    train_x = pd.concat([train1, train2])['x_idx'].unique()
+    train_y = pd.concat([train1, train2])['y_idx'].unique()
+    print(f"\tvalid: num of x (drugs) not in fact_graph", sum(~valid['x_idx'].drop_duplicates().isin(train_x)))
+    print(f"\tvalid: num of y (diseases) not in fact_graph", sum(~valid['y_idx'].drop_duplicates().isin(train_y)))
+    print("Number of edges affected of valid - drug: \n", valid[['x_type','x_idx', 'y_type', 'y_idx']][~valid['x_idx'].isin(train_x)])
+    print("Number of edges affected of valid - disease: \n", valid[['x_type','x_idx', 'y_type', 'y_idx']][~valid['y_idx'].isin(train_y)])
+    print(f"\ttest: num of x (drugs) not in fact_graph", sum(~test['x_idx'].drop_duplicates().isin(train_x)))
+    print(f"\ttest: num of y (diseases) not in fact_graph", sum(~test['y_idx'].drop_duplicates().isin(train_y)))
     # be careful that the x_id and y_id are reverted though
-    print("Number of edges affected of test - drug: \n", test[['x_type','x_index', 'y_type', 'y_index']][~test['x_index'].isin(train_x)])
-    print("Number of edges affected of test - disease: \n", test[['x_type','x_index', 'y_type', 'y_index']][~test['y_index'].isin(train_y)])
-    entities.loc[entities.node_index.isin(test[~test['y_index'].isin(train_y)].y_index)]
-    df = test.merge(entities, left_on="y_index", right_on="idx")
-    dis = pd.read_csv(os.path.join("../data/disease_files/", split + ".csv"))
-    df2 =  df.merge(dis, on="node_name", how="left")[['y_index', 'node_name', 'node_type_y']].drop_duplicates()
+    print("Number of edges affected of test - drug: \n", test[['x_type','x_idx', 'y_type', 'y_idx']][~test['x_idx'].isin(train_x)])
+    print("Number of edges affected of test - disease: \n", test[['x_type','x_idx', 'y_type', 'y_idx']][~test['y_idx'].isin(train_y)])
+    entities.loc[entities.node_index.isin(test[~test['y_idx'].isin(train_y)].y_idx)]
+    df = test.merge(entities, left_on="y_idx", right_on="idx")
+    dis = pd.read_csv(os.path.join(source, "disease_files", split + ".csv"))
+    df2 =  df.merge(dis, on="node_name", how="left")[['y_idx', 'node_name', 'node_type_y']].drop_duplicates()
     print("Number of diseases not in diseses files: ", df2['node_type_y'].isnull().sum())
     print(df2.loc[df2.node_type_y.isnull()])
     print("Done")
@@ -153,22 +158,22 @@ def save_data(source, split, seed, train1, train2, valid, test_indication, test_
     print(os.path.join(path, "test_off.txt"))
     test = pd.concat([test_indication, test_contra, test_off])
     # for prediction of each disease with every drug, query only needed once
-    test_y = test.drop_duplicates(subset=['relation', 'y_index'], keep='first')
-    test_x = test.drop_duplicates(subset=['relation', 'x_index'], keep='first')
+    test_y = test.drop_duplicates(subset=['relation', 'y_idx'], keep='first')
+    test_x = test.drop_duplicates(subset=['relation', 'x_idx'], keep='first')
     test_eval = pd.concat([test_y, test_x]).drop_duplicates()
-    print("num of unique drugs: ", len(test_eval['x_index'].unique()))
-    print("num of unique diseases: ", len(test_eval['y_index'].unique()))
+    print("num of unique drugs: ", len(test_eval['x_idx'].unique()))
+    print("num of unique diseases: ", len(test_eval['y_idx'].unique()))
     
    
-    train1[['x_index', 'relation', 'y_index']].to_csv(os.path.join(path, "train1.txt"), sep='\t', index=False, header=False)
-    train2[['x_index', 'relation', 'y_index']].to_csv(os.path.join(path,"train2.txt"), sep='\t', index=False, header=False)
-    valid[['x_index', 'relation', 'y_index']].to_csv(os.path.join(path,"valid.txt"), sep='\t', index=False, header=False)
-    test[['x_index', 'relation', 'y_index']].to_csv(os.path.join(path,"test.txt"), sep='\t', index=False, header=False)
-    test_eval[['x_index', 'relation', 'y_index']].to_csv(os.path.join(path,"test_eval_full.txt"), sep='\t', index=False, header=False)
-    test_y[['x_index', 'relation', 'y_index']].to_csv(os.path.join(path,"test_eval.txt"), sep='\t', index=False, header=False)
-    test_indication[['x_index', 'relation', 'y_index']].to_csv(os.path.join(path,"test_indi.txt"), sep='\t', index=False, header=False)
-    test_contra[['x_index', 'relation', 'y_index']].to_csv(os.path.join(path,"test_contra.txt"), sep='\t', index=False, header=False)
-    test_off[['x_index', 'relation', 'y_index']].to_csv(os.path.join(path,"test_off.txt"), sep='\t', index=False, header=False)
+    train1[['x_idx', 'relation', 'y_idx']].to_csv(os.path.join(path, "train1.txt"), sep='\t', index=False, header=False)
+    train2[['x_idx', 'relation', 'y_idx']].to_csv(os.path.join(path,"train2.txt"), sep='\t', index=False, header=False)
+    valid[['x_idx', 'relation', 'y_idx']].to_csv(os.path.join(path,"valid.txt"), sep='\t', index=False, header=False)
+    test[['x_idx', 'relation', 'y_idx']].to_csv(os.path.join(path,"test.txt"), sep='\t', index=False, header=False)
+    test_eval[['x_idx', 'relation', 'y_idx']].to_csv(os.path.join(path,"test_eval_full.txt"), sep='\t', index=False, header=False)
+    test_y[['x_idx', 'relation', 'y_idx']].to_csv(os.path.join(path,"test_eval.txt"), sep='\t', index=False, header=False)
+    test_indication[['x_idx', 'relation', 'y_idx']].to_csv(os.path.join(path,"test_indi.txt"), sep='\t', index=False, header=False)
+    test_contra[['x_idx', 'relation', 'y_idx']].to_csv(os.path.join(path,"test_contra.txt"), sep='\t', index=False, header=False)
+    test_off[['x_idx', 'relation', 'y_idx']].to_csv(os.path.join(path,"test_off.txt"), sep='\t', index=False, header=False)
     print("Done")
     
     
@@ -177,7 +182,7 @@ def get_entity_info(train1, train2, valid, test_indication, test_contra, test_of
     print('Info about entities and types...')
     test = pd.concat([test_indication, test_contra, test_off])
     df_all = pd.concat([train1, train2, valid, test])
-    nodes  = pd.read_csv(os.path.join(source, "nodes.csv"), sep=',')
+    nodes  = pd.read_csv(os.path.join(source, "node.csv"), sep='\t')
     
     entities = get_unique_nodes(df_all)
     print(f"Number of unique nodes: ", len(entities.idx.unique()))
@@ -209,6 +214,6 @@ if __name__ == "__main__":
     train1, train2, valid = remove_rev_relations(df_train, df_valid)
     save_data(source, split, seed, train1, train2, valid, test_indication, test_contra, test_off)
     entities = get_entity_info(train1, train2, valid, test_indication, test_contra, test_off, source, split, seed)
-    get_statistics(train1, train2, valid, test_indication, test_contra, test_off, entities, split)
+    get_statistics(train1, train2, valid, test_indication, test_contra, test_off, entities, split, source)
 
 

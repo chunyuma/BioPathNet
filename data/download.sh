@@ -15,4 +15,4 @@ ls ./KR4SL/data/
 ls ./KR4SL/data/transductive/
 
 ## LnRNA-target prediction task:
-wget -nv https://lnctard.bio-database.com/downloadfile/lnctard2.0.zip
+wget -nv --no-check-certificate https://lnctard.bio-database.com/downloadfile/lnctard2.0.zip

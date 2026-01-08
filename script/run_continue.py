@@ -47,8 +47,8 @@ def solver_load(checkpoint, load_optimizer=True):
     comm.synchronize()
 
 
-def build_solver(cfg):
-    cfg.task.model.num_relation = dataset.num_relation
+def build_solver(cfg, _dataset):
+    cfg.task.model.num_relation = _dataset.num_relation
     _task = core.Configurable.load_config_dict(cfg.task)
     cfg.optimizer.params = _task.parameters()
     optimizer = core.Configurable.load_config_dict(cfg.optimizer)
@@ -106,6 +106,11 @@ def test(cfg, solver):
 if __name__ == "__main__":
     args, vars = util.parse_args()
     cfg = util.load_config(args.config, context=vars)
+    
+    # Convert relative dataset path to absolute before working directory changes
+    if "path" in cfg.dataset and not os.path.isabs(cfg.dataset.path):
+        cfg.dataset.path = os.path.abspath(cfg.dataset.path)
+    
     working_dir = util.create_working_directory(cfg)
     args.seed = int(args.seed)
     seed_rank = args.seed + int(comm.get_rank())
@@ -121,9 +126,9 @@ if __name__ == "__main__":
         logger.warning("Config file: %s" % args.config)
         logger.warning(pprint.pformat(cfg))
 
-    dataset = core.Configurable.load_config_dict(cfg.dataset)
-    train_set, valid_set, test_set = dataset.split()
-    solver = build_solver(cfg)
+    _dataset = core.Configurable.load_config_dict(cfg.dataset)
+    train_set, valid_set, test_set = _dataset.split()
+    solver = build_solver(cfg, _dataset)
 
     if "checkpoint" in cfg:
         solver_load(cfg.checkpoint)
