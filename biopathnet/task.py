@@ -37,7 +37,8 @@ class KnowledgeGraphCompletionBiomed(tasks.KnowledgeGraphCompletion, core.Config
                  full_batch_eval=False, 
                  neg_samp_strategy = None,
                  sans_rw_hops = "1000:2",
-                 remove_pos=True,  train2_in_factgraph=True):
+                 remove_pos=True,  train2_in_factgraph=True,
+                 use_ec_metrics=False, ec_relation_filter=None):
         super(KnowledgeGraphCompletionBiomed, self).__init__(model=model, criterion=criterion, metric=metric, 
                                                              num_negative=num_negative, margin=margin,
                                                              adversarial_temperature=adversarial_temperature, 
@@ -51,6 +52,8 @@ class KnowledgeGraphCompletionBiomed(tasks.KnowledgeGraphCompletion, core.Config
         self.train2_in_factgraph = train2_in_factgraph
         self.sans_rw = int(sans_rw_hops.split(":")[0])
         self.sans_hops = int(sans_rw_hops.split(":")[1])
+        self.use_ec_metrics = use_ec_metrics
+        self.ec_relation_filter = ec_relation_filter
         
     def preprocess(self, train_set, valid_set, test_set):
         if self.neg_samp_strategy not in ['sans', 'degree', 'inv_degree', None]:
@@ -264,12 +267,12 @@ class KnowledgeGraphCompletionBiomed(tasks.KnowledgeGraphCompletion, core.Config
         # get neg predictions
         neg_pred = pred.gather(-1, mask_neg.unsqueeze(-1))
         # take random sample of neg predictions
-        pred = torch.stack((pos_pred.flatten(), neg_pred.flatten()),1)
+        pred_binary = torch.stack((pos_pred.flatten(), neg_pred.flatten()),1)
         # construct the target out of positive (1) and negative (0)
-        target = torch.zeros_like(pred)
-        target[:, 0] = 1
-        pred = pred.flatten()
-        target = target.flatten()
+        target_binary = torch.zeros_like(pred_binary)
+        target_binary[:, 0] = 1
+        pred_binary = pred_binary.flatten()
+        target_binary = target_binary.flatten()
         
         metric = {}
         
@@ -282,16 +285,95 @@ class KnowledgeGraphCompletionBiomed(tasks.KnowledgeGraphCompletion, core.Config
                 threshold = int(_metric[5:])
                 score = (ranking <= threshold).float().mean()
             elif _metric == "auroc":
-                score = metrics.area_under_roc(pred, target)
+                score = metrics.area_under_roc(pred_binary, target_binary)
             elif _metric == "ap":
-                score = metrics.area_under_prc(pred, target)
+                score = metrics.area_under_prc(pred_binary, target_binary)
             else:
                 continue
                 #raise ValueError("Unknown metric `%s`" % _metric)
             name = tasks._get_metric_name(_metric)
             metric[name] = score
+        
+        # Add EC metrics if enabled
+        if self.use_ec_metrics:
+            metric.update(self._compute_ec_metrics(pred, mask, target))
             
         return metric
+    
+    def _compute_ec_metrics(self, pred, mask, target):
+        """
+        Compute EC style metrics (disease-specific Hit@k, MRR).
+        
+        This method computes metrics using EC's methodology where
+        Hit@k and MRR use disease-specific rankings (ranking drugs within
+        each disease) rather than global rankings.
+        
+        Args:
+            pred: Predictions tensor [batch, 2, num_entity]
+            mask: Valid candidates mask [batch, 2, num_entity]
+            target: Target indices [batch, 2]
+            
+        Returns:
+            Dictionary with EC metrics
+        """
+        ec_metric = {}
+        
+        try:
+            from biopathnet.ec_evaluation import ECMetrics
+            import polars as pl
+            
+            # Convert predictions to DataFrame format for EC metrics
+            # For tail prediction (pred[:, 0, :]), target[:, 0] is the true tail
+            batch_size = pred.shape[0]
+            num_entities = pred.shape[2]
+            
+            rows = []
+            for i in range(batch_size):
+                true_tail = target[i, 0].item()
+                # Use the target (disease) as the grouping column
+                # In drug repurposing: head=drug, tail=disease
+                disease_id = true_tail
+                
+                for entity_idx in range(num_entities):
+                    if mask[i, 0, entity_idx]:
+                        rows.append({
+                            'source': f'query_{i}',  # Query identifier
+                            'target': f'disease_{disease_id}',  # Group by disease
+                            'treat score': pred[i, 0, entity_idx].item(),
+                            'is_known_positive': (entity_idx == true_tail),
+                            'is_known_negative': False,
+                        })
+            
+            if rows:
+                df = pl.DataFrame(rows)
+                metrics_calc = ECMetrics()
+                
+                # Compute disease-specific MRR
+                ec_mrr = metrics_calc.disease_specific_mrr(
+                    df,
+                    bool_test_col="is_known_positive",
+                    score_col="treat score",
+                    target_col="target"
+                )
+                ec_metric['ec_mrr'] = torch.tensor(ec_mrr)
+                
+                # Compute disease-specific Hit@k for common k values
+                for k in [1, 3, 10, 50, 100]:
+                    hit_df = metrics_calc.hit_at_k(
+                        df, k,
+                        bool_test_col="is_known_positive",
+                        score_col="treat score",
+                        target_col="target"
+                    )
+                    if len(hit_df) > 0:
+                        hit_value = hit_df.filter(pl.col('k') == k).select('hit_at_k').to_series()
+                        if len(hit_value) > 0:
+                            ec_metric[f'ec_hits@{k}'] = torch.tensor(hit_value[0])
+                
+        except Exception as e:
+            logger.warning(f"Failed to compute EC metrics: {e}")
+        
+        return ec_metric
     
     def predict(self, batch, all_loss=None, metric=None):
         pos_h_index, pos_t_index, pos_r_index = batch.t()
