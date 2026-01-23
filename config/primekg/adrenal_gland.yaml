@@ -39,6 +39,6 @@ engine:
   
 
 train:
-  num_epoch: 8
+  num_epoch: 20
   
 metric: mrr
