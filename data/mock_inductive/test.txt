@@ -1,8 +1,3 @@
-pathway23	GO:annotation	gene13
-pathway23	GO:annotation	gene11
-pathway25	GO:annotation	gene14
-pathway25	GO:annotation	gene9
-pathway24	GO:annotation	gene10
-pathway24	GO:annotation	gene8
-pathway26	GO:annotation	gene11
-pathway26	GO:annotation	gene13
+version https://git-lfs.github.com/spec/v1
+oid sha256:f8acf5057f827149277c910d3de3f828a90a06517310809a64c7176decd3e65e
+size 245

@@ -14,3 +14,6 @@ __pycache__
 experiments
 data
 .ipynb_checkpoints
+
+# all nohup.out files in all current or subdirectories
+nohup.out

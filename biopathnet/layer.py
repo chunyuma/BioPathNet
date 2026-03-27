@@ -317,7 +317,6 @@ class RelationalGraphConv(layers.RelationalGraphConv):
         else:
             edge_weight = edge_weight.unsqueeze(-1).unsqueeze(-1)
 
-        import pdb; pdb.set_trace()
         if self.aggregation in ["mean", "sum"]:
             update = scatter_add(message * edge_weight, node_out*(relation+1), dim=0, dim_size=graph.num_node*graph.num_relation)
         elif self.aggregation == "max":

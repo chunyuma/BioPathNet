@@ -1,6 +1,7 @@
 import os
 import sys
 import pprint
+import argparse
 
 import torch
 
@@ -139,20 +140,45 @@ def merge_with_entity_vocab(df, dataset, entity_vocab, relation_vocab):
 
         
 if __name__ == "__main__":
-    args, vars = util.parse_args()
+    # Parse arguments including --checkpoint
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-c", "--config", help="yaml configuration file", required=True)
+    parser.add_argument("-s", "--seed", help="random seed for PyTorch", type=int, default=1024)
+    parser.add_argument("--checkpoint", help="path to model checkpoint", required=True)
+    args, remaining = parser.parse_known_args()
+    
+    # Parse dynamic variables from config (like --gpus)
+    vars = util.detect_variables(args.config)
+    dyn_parser = argparse.ArgumentParser()
+    for var in vars:
+        dyn_parser.add_argument("--%s" % var, required=True)
+    dyn_args = dyn_parser.parse_known_args(remaining)[0]
+    vars = {k: utils.literal_eval(v) for k, v in dyn_args._get_kwargs()}
+    
     cfg = util.load_config(args.config, context=vars)
-    working_dir = util.create_working_directory(cfg)
-    print(working_dir)
+    
+    # Convert relative dataset path to absolute before working directory changes
+    if "path" in cfg.dataset and not os.path.isabs(cfg.dataset.path):
+        cfg.dataset.path = os.path.abspath(cfg.dataset.path)
+    
+    # Use checkpoint directory for output
+    checkpoint_path = os.path.abspath(args.checkpoint)
+    working_dir = os.path.dirname(checkpoint_path)
+    cfg.checkpoint = checkpoint_path  # Add to config for later use
+    
+    print("Output directory:", working_dir)
+    
     # get entity names
     if 'entity_files' in cfg.dataset:
         vfile = cfg.dataset.entity_files[1]
     else:
         vfile = "entity_names.txt"
-    vocab_file = os.path.join(os.path.dirname(__file__), cfg.dataset.path, vfile)
-    vocab_file = os.path.abspath(vocab_file)
+    vocab_file = os.path.join(cfg.dataset.path, vfile)
 
     torch.manual_seed(args.seed + comm.get_rank())
 
+    # Change to working directory and setup logger
+    os.chdir(working_dir)
     logger = util.get_root_logger()
     logger.warning("Working directory: %s" % working_dir)
     if comm.get_rank() == 0:
@@ -160,7 +186,7 @@ if __name__ == "__main__":
         logger.warning(pprint.pformat(cfg))
 
     if 'files' not in cfg.dataset:
-        cfg.dataset['files'] = ['train1.txt', 'train2.txt', 'valid.txt', 'test_pred.txt']
+        cfg.dataset['files'] = ['train1.txt', 'train2.txt', 'valid.txt', 'test.txt']
     _dataset = core.Configurable.load_config_dict(cfg.dataset)
     train_set, valid_set, test_set = _dataset.split()
     full_valid_set = valid_set
@@ -182,5 +208,7 @@ if __name__ == "__main__":
     df = df.sort_values(['query_node','query_relation', 'probability'], ascending=[True, False,False])
     logger.warning("Link prediction done")
     logger.warning("Saving to file")
-    print(os.path.join(working_dir, "predictions.csv"))
-    df.to_csv(os.path.join( working_dir, "predictions.csv"), index=False, sep="\t")
+    output_file = os.path.join(working_dir, "predictions.csv")
+    print(output_file)
+    df.to_csv(output_file, index=False, sep="\t")
+    logger.warning("Predictions saved to: %s" % output_file)
